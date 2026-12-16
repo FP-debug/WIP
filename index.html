@@ -1,0 +1,945 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f6f8">
+  <title>Temps projets</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: Inter, "Segoe UI", sans-serif;
+      color: #17212b;
+      background: #f5f6f8;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+      --muted: #697586;
+      --line: #e4e8ee;
+      --blue: #2457d6;
+      --blue-dark: #1946b5;
+      --green: #157347;
+    }
+
+    * { box-sizing: border-box; }
+
+    body { margin: 0; min-width: 320px; }
+
+    button, select, input { font: inherit; }
+
+    button {
+      min-height: 44px;
+      border: 0;
+      border-radius: 9px;
+      padding: 0 18px;
+      font-weight: 650;
+      cursor: pointer;
+    }
+
+    button:focus-visible, select:focus-visible, input:focus-visible {
+      outline: 3px solid #9ab5ff;
+      outline-offset: 2px;
+    }
+
+    button:disabled { cursor: not-allowed; opacity: .55; }
+
+    .app-shell { display: flex; min-height: 100vh; }
+
+    .sidebar {
+      display: flex;
+      width: 248px;
+      flex: 0 0 248px;
+      flex-direction: column;
+      border-right: 1px solid var(--line);
+      padding: 26px 15px;
+      background: #fff;
+    }
+
+    .brand { display: flex; align-items: center; gap: 11px; padding: 0 9px; }
+    .brand-mark {
+      display: grid;
+      width: 38px;
+      height: 38px;
+      place-items: center;
+      border-radius: 11px;
+      color: #fff;
+      background: var(--blue);
+      font-size: 13px;
+      font-weight: 800;
+    }
+    .brand-name { margin: 0; font-size: 14px; font-weight: 750; }
+    .brand-caption { margin: 3px 0 0; color: var(--muted); font-size: 11px; }
+    .side-nav { display: grid; gap: 7px; margin-top: 40px; }
+    .nav-item {
+      display: flex;
+      width: 100%;
+      align-items: center;
+      gap: 11px;
+      min-height: 46px;
+      border: 1px solid transparent;
+      padding: 0 11px;
+      color: #465366;
+      background: transparent;
+      text-align: left;
+      font-size: 13px;
+      font-weight: 650;
+    }
+    .nav-item:hover { background: #f5f7fb; }
+    .nav-item[aria-current="page"] {
+      border-color: #dce5ff;
+      color: var(--blue);
+      background: #f1f5ff;
+    }
+    .nav-index {
+      display: grid;
+      width: 25px;
+      height: 25px;
+      flex: 0 0 25px;
+      place-items: center;
+      border-radius: 7px;
+      color: inherit;
+      background: rgb(36 87 214 / 7%);
+      font-size: 10px;
+      font-weight: 750;
+    }
+    .sidebar-note { margin: auto 8px 0; padding-top: 24px; color: var(--muted); font-size: 11px; line-height: 1.6; }
+
+    .workspace { min-width: 0; flex: 1; }
+    .workspace-inner { width: min(1120px, calc(100% - 64px)); margin: 0 auto; }
+    header { padding: 38px 0 26px; }
+
+    .eyebrow {
+      margin: 0 0 8px;
+      color: var(--blue);
+      font-size: 12px;
+      font-weight: 750;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    h1 { margin: 0; font-size: clamp(28px, 4vw, 38px); letter-spacing: -.04em; }
+
+    .subtitle { margin: 9px 0 0; color: var(--muted); }
+
+    main { padding-bottom: 28px; }
+    .view { display: none; }
+    .view.active { display: grid; gap: 20px; }
+
+    .card {
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: #fff;
+      box-shadow: 0 4px 16px rgb(23 33 43 / 3%);
+    }
+
+    .tracker { padding: 22px; }
+
+    .section-heading {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+
+    h2 { margin: 0; font-size: 17px; letter-spacing: -.015em; }
+
+    .section-hint { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+
+    .tracker-form { display: flex; align-items: end; gap: 12px; }
+
+    .project-grid { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 20px; }
+    .project-card { padding: 22px; }
+    .project-form { display: grid; gap: 12px; margin-top: 18px; }
+    .project-form input, .billing-input {
+      min-height: 40px;
+      border: 1px solid #cfd6e0;
+      border-radius: 8px;
+      padding: 0 10px;
+      color: #17212b;
+      background: #fff;
+    }
+    .project-form input { width: 100%; }
+    .project-list { list-style: none; margin: 0; padding: 0; }
+    .project-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 48px;
+      border-top: 1px solid var(--line);
+      padding: 9px 18px;
+      font-size: 13px;
+    }
+    .project-item:first-child { border-top: 0; }
+    .project-count { color: var(--muted); font-size: 11px; white-space: nowrap; }
+    .secondary { color: #344054; background: #edf0f5; }
+    .secondary:hover:not(:disabled) { background: #e2e7ef; }
+
+    .field { flex: 1; min-width: 0; }
+
+    label { display: block; margin-bottom: 7px; color: #485465; font-size: 13px; font-weight: 650; }
+
+    select {
+      width: 100%;
+      min-height: 44px;
+      border: 1px solid #cfd6e0;
+      border-radius: 9px;
+      padding: 0 12px;
+      color: #17212b;
+      background: #fff;
+    }
+
+    .primary { color: #fff; background: var(--blue); }
+    .primary:hover:not(:disabled) { background: var(--blue-dark); }
+    .finish { color: #fff; background: var(--green); }
+    .finish:hover:not(:disabled) { background: #105e3a; }
+
+    .active-session {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      border: 1px solid #c9d8ff;
+      border-radius: 12px;
+      padding: 17px 18px;
+      background: #f3f6ff;
+    }
+
+    .active-session.visible { display: flex; }
+
+    .active-label {
+      margin: 0 0 3px;
+      color: var(--blue);
+      font-size: 11px;
+      font-weight: 750;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+    }
+
+    .active-project { margin: 0; font-size: 17px; font-weight: 700; }
+
+    .active-since { margin: 5px 0 0; color: var(--muted); font-size: 13px; }
+
+    .timer {
+      margin-left: auto;
+      color: #183a98;
+      font-size: clamp(24px, 5vw, 34px);
+      font-variant-numeric: tabular-nums;
+      font-weight: 700;
+      letter-spacing: .02em;
+      white-space: nowrap;
+    }
+
+    .message { min-height: 18px; margin: 11px 0 0; color: var(--muted); font-size: 13px; }
+    .message.error { color: #b42318; }
+    .message.success { color: var(--green); }
+
+    .summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .billing-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .summary { padding: 18px 20px; }
+    .summary-label { margin: 0 0 8px; color: var(--muted); font-size: 13px; }
+    .summary-value { margin: 0; font-size: 26px; font-weight: 720; font-variant-numeric: tabular-nums; }
+
+    .table-card { overflow: hidden; }
+    .table-header { padding: 20px 22px 15px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    .billing-table { min-width: 880px; }
+    th, td { padding: 12px 22px; border-top: 1px solid var(--line); }
+    th { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
+    td { font-size: 14px; }
+    td.numeric, th.numeric { text-align: right; font-variant-numeric: tabular-nums; }
+    #project-totals tr:last-child { font-weight: 700; background: #fafbfc; }
+    .billing-input { width: 112px; }
+    .billing-input.progress-input { width: 90px; }
+    .billing-input.note-input { width: min(100%, 230px); }
+    .billing-cell { padding-top: 8px; padding-bottom: 8px; }
+    .billing-total { font-weight: 750; background: #fafbfc; }
+
+    .history-list { list-style: none; margin: 0; padding: 0; }
+    .history-item {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 14px;
+      padding: 14px 22px;
+      border-top: 1px solid var(--line);
+    }
+    .history-project { margin: 0; font-size: 14px; font-weight: 650; }
+    .history-date { margin: 5px 0 0; color: var(--muted); font-size: 12px; }
+    .history-duration { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .empty { margin: 0; padding: 18px 22px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+
+    footer { padding: 0 0 28px; color: var(--muted); font-size: 12px; text-align: center; }
+
+    @media (max-width: 760px) {
+      .app-shell { flex-direction: column; }
+      .sidebar { width: 100%; flex: 0 0 auto; padding: 16px 14px 10px; border-right: 0; border-bottom: 1px solid var(--line); }
+      .brand { padding: 0 4px; }
+      .side-nav { display: flex; gap: 5px; overflow-x: auto; margin-top: 15px; }
+      .nav-item { width: auto; flex: 0 0 auto; padding: 0 9px; }
+      .sidebar-note { display: none; }
+      .workspace-inner { width: min(100% - 28px, 1120px); }
+      header { padding-top: 28px; }
+      .tracker, .project-card { padding: 18px; }
+      .tracker-form { align-items: stretch; flex-direction: column; }
+      .active-session { align-items: flex-start; flex-wrap: wrap; }
+      .timer { width: 100%; margin-left: 0; }
+      .active-session .finish { width: 100%; }
+      .project-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+      .summary-grid { gap: 10px; }
+      .summary { padding: 15px; }
+      .summary-value { font-size: 22px; }
+      th, td { padding-right: 14px; padding-left: 14px; }
+      .history-item { padding-right: 16px; padding-left: 16px; }
+    }
+
+    @media (max-width: 420px) {
+      .nav-item { font-size: 11px; gap: 6px; }
+      .nav-index { width: 22px; height: 22px; flex-basis: 22px; }
+      .billing-summary-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">TP</div>
+        <div>
+          <p class="brand-name">Temps projets</p>
+          <p class="brand-caption">Activités & facturation</p>
+        </div>
+      </div>
+      <nav class="side-nav" aria-label="Navigation principale">
+        <button class="nav-item" type="button" data-view="projects-view" aria-controls="projects-view">
+          <span class="nav-index">01</span><span>Nouvelle activité</span>
+        </button>
+        <button class="nav-item" type="button" data-view="activity-view" aria-controls="activity-view">
+          <span class="nav-index">02</span><span>Suivi activité</span>
+        </button>
+        <button class="nav-item" type="button" data-view="billing-view" aria-controls="billing-view">
+          <span class="nav-index">03</span><span>Suivi facturation</span>
+        </button>
+      </nav>
+      <p class="sidebar-note">Les projets, temps et informations de facturation sont enregistrés dans ce navigateur.</p>
+    </aside>
+
+    <div class="workspace">
+      <div class="workspace-inner">
+        <header>
+          <p id="page-eyebrow" class="eyebrow">Temps & activité</p>
+          <h1 id="page-title">Suivi activité</h1>
+          <p id="page-subtitle" class="subtitle">Lancez un chronomètre et retrouvez le temps passé par projet.</p>
+        </header>
+
+        <main>
+          <section id="projects-view" class="view project-grid" aria-label="Nouvelle activité">
+            <article class="card project-card">
+              <h2>Ajouter un projet</h2>
+              <p class="section-hint">Le projet sera disponible dans le chronomètre et le suivi de facturation.</p>
+              <form id="project-form" class="project-form">
+                <div>
+                  <label for="project-name">Nom du projet</label>
+                  <input id="project-name" name="project" type="text" maxlength="80" placeholder="Ex. Nouveau chantier" required>
+                </div>
+                <button class="primary" type="submit">Ajouter à la liste</button>
+              </form>
+              <p id="project-message" class="message" role="status" aria-live="polite"></p>
+            </article>
+            <section class="card table-card" aria-labelledby="project-list-title">
+              <div class="table-header">
+                <h2 id="project-list-title">Liste des projets</h2>
+                <p id="project-count" class="section-hint"></p>
+              </div>
+              <ul id="project-list" class="project-list"></ul>
+            </section>
+          </section>
+
+          <section id="activity-view" class="view" aria-label="Suivi activité">
+            <section class="card tracker" aria-labelledby="tracker-title">
+              <div class="section-heading">
+                <div>
+                  <h2 id="tracker-title">Chronomètre</h2>
+                  <p class="section-hint">Une seule session peut être active à la fois.</p>
+                </div>
+              </div>
+              <form id="start-form" class="tracker-form">
+                <div class="field">
+                  <label for="project-select">Projet</label>
+                  <select id="project-select" required>
+                    <option value="">Choisir un projet…</option>
+                  </select>
+                </div>
+                <button class="primary" id="start-button" type="submit">Démarrer le chrono</button>
+              </form>
+              <div id="active-session" class="active-session" aria-live="polite">
+                <div>
+                  <p class="active-label">Session en cours</p>
+                  <p id="active-project" class="active-project"></p>
+                  <p id="active-since" class="active-since"></p>
+                </div>
+                <output id="timer" class="timer" aria-label="Temps écoulé">00:00:00</output>
+                <button id="finish-button" class="finish" type="button">Terminer la session</button>
+              </div>
+              <p id="message" class="message" role="status" aria-live="polite"></p>
+            </section>
+
+            <section class="summary-grid" aria-label="Totaux">
+              <article class="card summary">
+                <p class="summary-label">Temps enregistré</p>
+                <p id="total-hours" class="summary-value">0,00 h</p>
+              </article>
+              <article class="card summary">
+                <p class="summary-label">Sessions terminées</p>
+                <p id="total-sessions" class="summary-value">0</p>
+              </article>
+            </section>
+
+            <section class="card table-card" aria-labelledby="totals-title">
+              <div class="table-header">
+                <h2 id="totals-title">Temps par projet</h2>
+                <p class="section-hint">Totaux calculés à partir des sessions terminées.</p>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Projet</th><th class="numeric">Total heures</th><th class="numeric">Sessions</th></tr>
+                  </thead>
+                  <tbody id="project-totals"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="card table-card" aria-labelledby="history-title">
+              <div class="table-header">
+                <h2 id="history-title">Historique récent</h2>
+                <p class="section-hint">Les 12 dernières sessions terminées.</p>
+              </div>
+              <ul id="history-list" class="history-list"></ul>
+              <p id="history-empty" class="empty">Aucune session enregistrée pour le moment.</p>
+            </section>
+          </section>
+
+          <section id="billing-view" class="view" aria-label="Suivi facturation">
+            <section class="summary-grid billing-summary-grid" aria-label="Synthèse facturation">
+              <article class="card summary">
+                <p class="summary-label">Montant prévu total</p>
+                <p id="billing-total-amount" class="summary-value">0,00</p>
+              </article>
+              <article class="card summary">
+                <p class="summary-label">WIP à date</p>
+                <p id="billing-total-wip" class="summary-value">0,00</p>
+              </article>
+            </section>
+            <section class="card table-card" aria-labelledby="billing-title">
+              <div class="table-header">
+                <h2 id="billing-title">Suivi facturation par projet</h2>
+                <p class="section-hint">Montant prévu, avancement et WIP calculé comme dans le classeur.</p>
+              </div>
+              <div class="table-wrap">
+                <table class="billing-table">
+                  <thead>
+                    <tr>
+                      <th>Projet</th>
+                      <th>Montant prévu</th>
+                      <th>Avancement (%)</th>
+                      <th>WIP calculé</th>
+                      <th>Suivi / note</th>
+                    </tr>
+                  </thead>
+                  <tbody id="billing-rows"></tbody>
+                  <tfoot id="billing-footer"></tfoot>
+                </table>
+              </div>
+              <p id="billing-message" class="message" role="status" aria-live="polite"></p>
+            </section>
+          </section>
+        </main>
+
+        <footer>Vos données restent enregistrées dans le stockage local de ce navigateur.</footer>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    "use strict";
+
+    const DEFAULT_PROJECTS = [
+      "St-Pierre-en-Faucigny",
+      "St-Didier",
+      "Nanterre",
+      "Picpus",
+      "Sevran",
+      "Gare SNCF",
+      "Flex poissoniere"
+    ];
+    const DEFAULT_BILLING = {
+      "St-Pierre-en-Faucigny": { amount: 3000, progress: 95, note: "Revenu" },
+      "St-Didier": { amount: 2750, progress: 100, note: "Facturer ?" },
+      "Nanterre": { amount: 9500, progress: 50, note: "En attente de réponse" },
+      "Picpus": { amount: 4600, progress: 100, note: "Facturer ?" },
+      "Sevran": { amount: 1750, progress: 40, note: "Répondre email" },
+      "Gare SNCF": { amount: 2500, progress: 100, note: "Facturer ?" },
+      "Flex poissoniere": { amount: 2500, progress: 60, note: "" }
+    };
+    const STORAGE_KEY = "temps-projets-v1";
+    const numberFormat = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const dateTimeFormat = new Intl.DateTimeFormat("fr-FR", {
+      dateStyle: "medium",
+      timeStyle: "short"
+    });
+
+    function createDefaultBilling() {
+      return Object.fromEntries(
+        Object.entries(DEFAULT_BILLING).map(([project, billing]) => [project, { ...billing }])
+      );
+    }
+
+    const elements = {
+      select: document.querySelector("#project-select"),
+      startForm: document.querySelector("#start-form"),
+      startButton: document.querySelector("#start-button"),
+      active: document.querySelector("#active-session"),
+      activeProject: document.querySelector("#active-project"),
+      activeSince: document.querySelector("#active-since"),
+      timer: document.querySelector("#timer"),
+      finishButton: document.querySelector("#finish-button"),
+      message: document.querySelector("#message"),
+      totalHours: document.querySelector("#total-hours"),
+      totalSessions: document.querySelector("#total-sessions"),
+      projectTotals: document.querySelector("#project-totals"),
+      historyList: document.querySelector("#history-list"),
+      historyEmpty: document.querySelector("#history-empty"),
+      projectForm: document.querySelector("#project-form"),
+      projectName: document.querySelector("#project-name"),
+      projectList: document.querySelector("#project-list"),
+      projectCount: document.querySelector("#project-count"),
+      projectMessage: document.querySelector("#project-message"),
+      billingRows: document.querySelector("#billing-rows"),
+      billingFooter: document.querySelector("#billing-footer"),
+      billingTotalAmount: document.querySelector("#billing-total-amount"),
+      billingTotalWip: document.querySelector("#billing-total-wip"),
+      billingMessage: document.querySelector("#billing-message"),
+      pageEyebrow: document.querySelector("#page-eyebrow"),
+      pageTitle: document.querySelector("#page-title"),
+      pageSubtitle: document.querySelector("#page-subtitle"),
+      navButtons: [...document.querySelectorAll(".nav-item")]
+    };
+
+    function loadState() {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved === null) {
+        return {
+          projects: [...DEFAULT_PROJECTS],
+          sessions: [],
+          activeSession: null,
+          billing: createDefaultBilling()
+        };
+      }
+
+      const savedState = JSON.parse(saved);
+      if (!savedState || !Array.isArray(savedState.sessions)) {
+        throw new Error("Les données enregistrées sont invalides. Elles n’ont pas été modifiées.");
+      }
+      if (savedState.activeSession != null &&
+          (typeof savedState.activeSession.project !== "string" ||
+           typeof savedState.activeSession.startedAt !== "string")) {
+        throw new Error("La session en cours est invalide. Les données n’ont pas été modifiées.");
+      }
+
+      const projects = savedState.projects ?? [...DEFAULT_PROJECTS];
+      if (!Array.isArray(projects) ||
+          projects.some(project => typeof project !== "string" || project.trim() === "") ||
+          new Set(projects.map(project => project.toLocaleLowerCase("fr-FR"))).size !== projects.length) {
+        throw new Error("La liste des projets enregistrée est invalide. Les données n’ont pas été modifiées.");
+      }
+
+      const savedBilling = savedState.billing ?? createDefaultBilling();
+      if (!savedBilling || typeof savedBilling !== "object" || Array.isArray(savedBilling)) {
+        throw new Error("Le suivi de facturation enregistré est invalide. Les données n’ont pas été modifiées.");
+      }
+      const billing = { ...savedBilling };
+      for (const project of projects) {
+        const record = billing[project] ?? { amount: 0, progress: 0, note: "" };
+        if (!Number.isFinite(Number(record.amount)) || Number(record.amount) < 0 ||
+            !Number.isFinite(Number(record.progress)) || Number(record.progress) < 0 ||
+            Number(record.progress) > 100 || typeof record.note !== "string") {
+          throw new Error(`Le suivi de facturation de « ${project} » est invalide.`);
+        }
+        billing[project] = {
+          amount: Number(record.amount),
+          progress: Number(record.progress),
+          note: record.note
+        };
+      }
+
+      return {
+        ...savedState,
+        projects,
+        sessions: savedState.sessions,
+        activeSession: savedState.activeSession ?? null,
+        billing
+      };
+    }
+
+    let state;
+    let storageAvailable = true;
+
+    function showMessage(text, kind = "", target = elements.message) {
+      target.textContent = text;
+      target.className = `message${kind ? ` ${kind}` : ""}`;
+    }
+
+    function persist(nextState, messageTarget = elements.message) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+      } catch (error) {
+        showMessage(`Impossible d’enregistrer les données dans ce navigateur : ${error.message}`, "error", messageTarget);
+        return false;
+      }
+      state = nextState;
+      return true;
+    }
+
+    function formatHours(milliseconds) {
+      return numberFormat.format(milliseconds / 3_600_000);
+    }
+
+    function formatClock(milliseconds) {
+      const seconds = Math.max(0, Math.floor(milliseconds / 1000));
+      const hours = String(Math.floor(seconds / 3600)).padStart(2, "0");
+      const minutes = String(Math.floor((seconds % 3600) / 60)).padStart(2, "0");
+      const remainingSeconds = String(seconds % 60).padStart(2, "0");
+      return `${hours}:${minutes}:${remainingSeconds}`;
+    }
+
+    function createInput(field, value, label, type = "text") {
+      const input = document.createElement("input");
+      input.className = `billing-input${field === "progress" ? " progress-input" : ""}${field === "note" ? " note-input" : ""}`;
+      input.type = type;
+      input.value = String(value);
+      input.dataset.billingField = field;
+      input.setAttribute("aria-label", label);
+      if (field === "amount") {
+        input.min = "0";
+        input.step = "0.01";
+      } else if (field === "progress") {
+        input.min = "0";
+        input.max = "100";
+        input.step = "1";
+      } else {
+        input.maxLength = 140;
+        input.placeholder = "Ajouter une note";
+      }
+      return input;
+    }
+
+    function createCell(row, text, className = "") {
+      const cell = document.createElement("td");
+      cell.textContent = text;
+      if (className) cell.className = className;
+      row.append(cell);
+    }
+
+    function renderProjects() {
+      const selectedProject = elements.select.value;
+      elements.select.replaceChildren();
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = "Choisir un projet…";
+      elements.select.append(placeholder);
+
+      elements.projectList.replaceChildren();
+      for (const project of state.projects) {
+        const option = document.createElement("option");
+        option.value = project;
+        option.textContent = project;
+        elements.select.append(option);
+
+        const item = document.createElement("li");
+        item.className = "project-item";
+        const name = document.createElement("span");
+        name.textContent = project;
+        const availability = document.createElement("span");
+        availability.className = "project-count";
+        availability.textContent = "Temps · Facturation";
+        item.append(name, availability);
+        elements.projectList.append(item);
+      }
+      if (state.projects.includes(selectedProject)) elements.select.value = selectedProject;
+      elements.projectCount.textContent = `${state.projects.length} projet${state.projects.length > 1 ? "s" : ""}`;
+    }
+
+    function renderTotals() {
+      const totals = new Map(state.projects.map(project => [project, { milliseconds: 0, sessions: 0 }]));
+      let totalMilliseconds = 0;
+      for (const session of state.sessions) {
+        const total = totals.get(session.project);
+        if (!total) continue;
+        total.milliseconds += session.durationMs;
+        total.sessions += 1;
+        totalMilliseconds += session.durationMs;
+      }
+
+      elements.projectTotals.replaceChildren();
+      for (const project of state.projects) {
+        const total = totals.get(project);
+        const row = document.createElement("tr");
+        createCell(row, project);
+        createCell(row, formatHours(total.milliseconds), "numeric");
+        createCell(row, String(total.sessions), "numeric");
+        elements.projectTotals.append(row);
+      }
+
+      const totalRow = document.createElement("tr");
+      createCell(totalRow, "Total");
+      createCell(totalRow, formatHours(totalMilliseconds), "numeric");
+      createCell(totalRow, String(state.sessions.length), "numeric");
+      elements.projectTotals.append(totalRow);
+      elements.totalHours.textContent = `${formatHours(totalMilliseconds)} h`;
+      elements.totalSessions.textContent = String(state.sessions.length);
+    }
+
+    function renderBilling() {
+      elements.billingRows.replaceChildren();
+      let totalAmount = 0;
+      let totalWip = 0;
+
+      for (const project of state.projects) {
+        const billing = state.billing[project];
+        const wip = billing.amount * billing.progress / 100;
+        totalAmount += billing.amount;
+        totalWip += wip;
+
+        const row = document.createElement("tr");
+        row.dataset.project = project;
+        createCell(row, project);
+
+        const amountCell = document.createElement("td");
+        amountCell.className = "billing-cell";
+        amountCell.append(createInput("amount", billing.amount, `Montant prévu pour ${project}`, "number"));
+        row.append(amountCell);
+
+        const progressCell = document.createElement("td");
+        progressCell.className = "billing-cell";
+        progressCell.append(createInput("progress", billing.progress, `Avancement en pourcentage pour ${project}`, "number"));
+        row.append(progressCell);
+
+        createCell(row, numberFormat.format(wip), "numeric");
+
+        const noteCell = document.createElement("td");
+        noteCell.className = "billing-cell";
+        noteCell.append(createInput("note", billing.note, `Suivi ou note pour ${project}`));
+        row.append(noteCell);
+        elements.billingRows.append(row);
+      }
+
+      elements.billingFooter.replaceChildren();
+      const totalRow = document.createElement("tr");
+      totalRow.className = "billing-total";
+      createCell(totalRow, "Total");
+      createCell(totalRow, numberFormat.format(totalAmount));
+      createCell(totalRow, "");
+      createCell(totalRow, numberFormat.format(totalWip));
+      createCell(totalRow, "");
+      elements.billingFooter.append(totalRow);
+      elements.billingTotalAmount.textContent = numberFormat.format(totalAmount);
+      elements.billingTotalWip.textContent = numberFormat.format(totalWip);
+    }
+
+    function renderHistory() {
+      const sessions = [...state.sessions].reverse().slice(0, 12);
+      elements.historyList.replaceChildren();
+      elements.historyEmpty.hidden = sessions.length > 0;
+
+      for (const session of sessions) {
+        const item = document.createElement("li");
+        item.className = "history-item";
+        const details = document.createElement("div");
+        const project = document.createElement("p");
+        project.className = "history-project";
+        project.textContent = session.project;
+        const date = document.createElement("p");
+        date.className = "history-date";
+        date.textContent = `${dateTimeFormat.format(new Date(session.startedAt))} – ${dateTimeFormat.format(new Date(session.finishedAt))}`;
+        const duration = document.createElement("span");
+        duration.className = "history-duration";
+        duration.textContent = `${formatClock(session.durationMs)} · ${formatHours(session.durationMs)} h`;
+        details.append(project, date);
+        item.append(details, duration);
+        elements.historyList.append(item);
+      }
+    }
+
+    function renderActiveSession() {
+      const activeSession = state.activeSession;
+      elements.active.classList.toggle("visible", Boolean(activeSession));
+      elements.startForm.hidden = Boolean(activeSession);
+      if (!activeSession) return;
+
+      elements.activeProject.textContent = activeSession.project;
+      elements.activeSince.textContent = `Démarré le ${dateTimeFormat.format(new Date(activeSession.startedAt))}`;
+      elements.timer.textContent = formatClock(Date.now() - new Date(activeSession.startedAt).getTime());
+    }
+
+    function render() {
+      renderProjects();
+      renderTotals();
+      renderHistory();
+      renderActiveSession();
+      renderBilling();
+    }
+
+    function showView(viewId) {
+      const views = {
+        "projects-view": {
+          eyebrow: "Projets",
+          title: "Nouvelle activité",
+          subtitle: "Ajoutez un projet à la liste utilisée pour le suivi du temps et de la facturation."
+        },
+        "activity-view": {
+          eyebrow: "Temps & activité",
+          title: "Suivi activité",
+          subtitle: "Lancez un chronomètre et retrouvez le temps passé par projet."
+        },
+        "billing-view": {
+          eyebrow: "Gestion",
+          title: "Suivi facturation",
+          subtitle: "Suivez les montants prévus, l’avancement et le WIP de vos projets."
+        }
+      };
+      const view = views[viewId];
+      for (const button of elements.navButtons) {
+        const selected = button.dataset.view === viewId;
+        button.setAttribute("aria-current", selected ? "page" : "false");
+      }
+      for (const section of document.querySelectorAll(".view")) {
+        section.classList.toggle("active", section.id === viewId);
+      }
+      elements.pageEyebrow.textContent = view.eyebrow;
+      elements.pageTitle.textContent = view.title;
+      elements.pageSubtitle.textContent = view.subtitle;
+    }
+
+    try {
+      state = loadState();
+      render();
+      showView("activity-view");
+      window.setInterval(() => {
+        if (state.activeSession) {
+          elements.timer.textContent = formatClock(Date.now() - new Date(state.activeSession.startedAt).getTime());
+        }
+      }, 1000);
+    } catch (error) {
+      storageAvailable = false;
+      for (const control of document.querySelectorAll("form button, form input, form select, #finish-button, #billing-view input")) {
+        control.disabled = true;
+      }
+      showMessage(error.message, "error");
+    }
+
+    for (const button of elements.navButtons) {
+      button.addEventListener("click", () => showView(button.dataset.view));
+    }
+
+    elements.projectForm.addEventListener("submit", event => {
+      event.preventDefault();
+      if (!storageAvailable) return;
+      const project = elements.projectName.value.trim();
+      if (!project) {
+        showMessage("Saisissez un nom de projet.", "error", elements.projectMessage);
+        return;
+      }
+      if (state.projects.some(existing => existing.toLocaleLowerCase("fr-FR") === project.toLocaleLowerCase("fr-FR"))) {
+        showMessage("Ce projet existe déjà dans la liste.", "error", elements.projectMessage);
+        return;
+      }
+
+      const nextState = {
+        ...state,
+        projects: [...state.projects, project],
+        billing: { ...state.billing, [project]: { amount: 0, progress: 0, note: "" } }
+      };
+      if (persist(nextState, elements.projectMessage)) {
+        elements.projectForm.reset();
+        render();
+        showMessage(`« ${project} » a été ajouté à la liste.`, "success", elements.projectMessage);
+      }
+    });
+
+    elements.startForm.addEventListener("submit", event => {
+      event.preventDefault();
+      if (!storageAvailable || state.activeSession) return;
+      const project = elements.select.value;
+      if (!state.projects.includes(project)) {
+        showMessage("Choisissez un projet dans la liste.", "error");
+        return;
+      }
+      const nextState = {
+        ...state,
+        activeSession: { project, startedAt: new Date().toISOString() }
+      };
+      if (persist(nextState)) {
+        showMessage("Chronomètre démarré.", "success");
+        render();
+      }
+    });
+
+    elements.billingRows.addEventListener("change", event => {
+      const input = event.target;
+      const project = input.closest("tr")?.dataset.project;
+      const field = input.dataset.billingField;
+      if (!project || !field || !storageAvailable) return;
+
+      const billing = { ...state.billing[project] };
+      if (field === "note") {
+        billing.note = input.value.trim();
+      } else {
+        const value = input.value === "" ? 0 : Number(input.value);
+        if (!Number.isFinite(value) || value < 0 || (field === "progress" && value > 100)) {
+          showMessage(field === "progress"
+            ? "L’avancement doit être compris entre 0 et 100 %."
+            : "Le montant prévu doit être un nombre positif.", "error", elements.billingMessage);
+          renderBilling();
+          return;
+        }
+        billing[field] = value;
+      }
+
+      const nextState = {
+        ...state,
+        billing: { ...state.billing, [project]: billing }
+      };
+      if (persist(nextState, elements.billingMessage)) {
+        renderBilling();
+        showMessage("Suivi de facturation enregistré.", "success", elements.billingMessage);
+      } else {
+        renderBilling();
+      }
+    });
+
+    elements.finishButton.addEventListener("click", () => {
+      if (!storageAvailable || !state.activeSession) return;
+      const finishedAt = new Date();
+      const startedAt = new Date(state.activeSession.startedAt);
+      const session = {
+        project: state.activeSession.project,
+        startedAt: startedAt.toISOString(),
+        finishedAt: finishedAt.toISOString(),
+        durationMs: Math.max(0, finishedAt.getTime() - startedAt.getTime())
+      };
+      const nextState = {
+        ...state,
+        sessions: [...state.sessions, session],
+        activeSession: null
+      };
+      if (persist(nextState)) {
+        elements.select.value = "";
+        showMessage("Session enregistrée.", "success");
+        render();
+      }
+    });
+  </script>
+</body>
+</html>
