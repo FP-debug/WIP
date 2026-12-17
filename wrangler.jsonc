@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "temps-projets-api",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-17",
+
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "temps-projets-db",
+      "database_id": "3063da77-8a8d-4c19-a5b3-d807249a965c"
+    }
+  ]
+}

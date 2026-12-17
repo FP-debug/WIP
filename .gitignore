@@ -1,0 +1,33 @@
+# Environnement Python
+.venv/
+__pycache__/
+
+# Dépendances Node.js
+node_modules/
+
+# Sauvegardes et bases de données
+backups/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.sql
+*.xlsx
+*.xlsm
+*.json.bak
+index_local_backup.html
+
+# Données exportées
+temps_projets_export.json
+temps_projets_import.sql
+
+# Secrets
+.env
+.env.*
+.dev.vars*
+*.pem
+*.key
+
+# PyCharm
+.idea/
