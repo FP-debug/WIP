@@ -738,7 +738,9 @@ footer {
                placeholder="Notes générales sur le projet">
       </div>
 
-      <div class="form-actions">
+              <div><label for="project-start-date">Date de début</label><input id="project-start-date" type="date"></div>
+        <div><label for="project-end-date">Date de fin</label><input id="project-end-date" type="date"></div>
+        <div class="form-actions">
         <button id="project-submit"
                 class="primary"
                 type="submit">
@@ -822,7 +824,8 @@ footer {
         00:00:00
       </output>
 
-      <button id="finish-button"
+              <button id="resume-button" class="secondary" type="button" hidden>Reprendre</button>
+        <button id="finish-button"
               class="finish"
               type="button">
         Terminer la session
@@ -1027,7 +1030,8 @@ footer {
         00:00:00
       </div>
 
-      <button id="quick-stop"
+              <button id="quick-resume" class="primary" type="button" hidden>▶ Reprendre</button>
+        <button id="quick-stop"
               class="stop"
               type="button">
         ■ Terminer et enregistrer
@@ -1112,7 +1116,9 @@ function createProject(
   part = "",
   id = JSON.stringify([company, client, name]),
   status = "en_cours",
-  comment = ""
+  comment = "",
+  startDate = "",
+  endDate = ""
 ) {
   return {
     id,
@@ -1122,7 +1128,9 @@ function createProject(
     task,
     part,
     status,
-    comment
+    comment,
+    startDate,
+    endDate
   };
 }
 
@@ -1178,6 +1186,7 @@ const elements = {
   activeSince: $("#active-since"),
   timer: $("#timer"),
   finishButton: $("#finish-button"),
+  resumeButton: $("#resume-button"),
   message: $("#message"),
   totalHours: $("#total-hours"),
   totalSessions: $("#total-sessions"),
@@ -1193,6 +1202,8 @@ const elements = {
   projectPart: $("#project-part"),
   projectStatus: $("#project-status"),
   projectComment: $("#project-comment"),
+  projectStartDate: $("#project-start-date"),
+  projectEndDate: $("#project-end-date"),
   projectSubmit: $("#project-submit"),
   projectCancel: $("#project-cancel"),
   projectList: $("#project-list"),
@@ -1288,7 +1299,9 @@ function loadState() {
         : "en_cours",
       typeof project.comment === "string"
         ? project.comment
-        : ""
+        : "",
+      project.startDate ?? "",
+      project.endDate ?? ""
     );
   });
 
@@ -1523,7 +1536,10 @@ function renderProjects() {
       ? `${project.part || "Partie à définir"} · ${project.task}`
       : "Tâche à renseigner";
 
-    details.append(name, task);
+    const dates = document.createElement("span");
+    dates.className = "project-count";
+    dates.textContent = `Début : ${project.startDate || "—"} · Fin : ${project.endDate || "—"}`;
+    details.append(name, task, dates);
 
     const edit = document.createElement("button");
 
@@ -1532,7 +1548,15 @@ function renderProjects() {
     edit.dataset.editProject = project.id;
     edit.textContent = "Modifier";
 
-    item.append(details, edit);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "secondary project-edit";
+    remove.dataset.deleteProject = project.id;
+    remove.textContent = "Supprimer";
+    const actions = document.createElement("div");
+    actions.style.cssText = "display:flex;gap:6px;flex-wrap:wrap";
+    actions.append(edit, remove);
+    item.append(details, actions);
     elements.projectList.append(item);
 
     elements.select.add(
@@ -1811,9 +1835,8 @@ function renderActiveSession() {
     "Démarré le " +
     dateTimeFormat.format(new Date(active.startedAt));
 
-  elements.timer.textContent = formatClock(
-    Date.now() - new Date(active.startedAt).getTime()
-  );
+  elements.resumeButton.hidden = !active.pausedAt;
+  elements.timer.textContent = formatClock(elapsedActiveMs(active));
 }
 
 
@@ -2067,6 +2090,31 @@ for (const button of elements.navButtons) {
 
 /* MODIFICATION D'UN PROJET */
 
+elements.projectList.addEventListener("click", event => {
+  const button = event.target.closest("button[data-delete-project]");
+  if (!button || !state || syncBlocked || pendingWrites) return;
+  const id = button.dataset.deleteProject;
+  const project = state.projects.find(p => p.id === id);
+  if (!project) return;
+  if (state.activeSession?.projectId === id) {
+    showMessage("Terminez d'abord le chronomètre de ce projet.", "error", elements.projectMessage);
+    return;
+  }
+  if (!confirm(`Supprimer définitivement « ${projectLabel(project)} » et ses activités, notes et facturation ?`)) return;
+  const billing = { ...state.billing };
+  delete billing[id];
+  const activityNotes = Object.fromEntries(Object.entries(state.activityNotes || {}).filter(([key]) => {
+    try { return JSON.parse(key)[0] !== id; } catch { return true; }
+  }));
+  const sessions = state.sessions.filter(session => session.projectId !== id &&
+    !( !session.projectId && (session.project === projectLabel(project) || session.project === project.name)));
+  if (persist({ ...state, projects: state.projects.filter(p => p.id !== id), billing, activityNotes, sessions }, elements.projectMessage)) {
+    if (editingProjectId === id) elements.projectCancel.click();
+    render();
+    showMessage("Projet supprimé. Synchronisation en cours.", "success", elements.projectMessage);
+  }
+});
+
 elements.projectList.addEventListener(
   "click",
   event => {
@@ -2092,6 +2140,8 @@ elements.projectList.addEventListener(
     elements.projectPart.value = project.part;
     elements.projectStatus.value = project.status;
     elements.projectComment.value = project.comment;
+    elements.projectStartDate.value = project.startDate || "";
+    elements.projectEndDate.value = project.endDate || "";
 
     elements.projectSubmit.textContent =
       "Enregistrer les modifications";
@@ -2142,7 +2192,13 @@ elements.projectForm.addEventListener(
     const task = elements.projectTask.value.trim();
     const part = elements.projectPart.value;
     const status = elements.projectStatus.value;
-    const comment = elements.projectComment.value.trim();
+          const comment = elements.projectComment.value.trim();
+      const startDate = elements.projectStartDate.value;
+      const endDate = elements.projectEndDate.value;
+      if (startDate && endDate && endDate < startDate) {
+        showMessage("La date de fin doit être postérieure à la date de début.", "error", elements.projectMessage);
+        return;
+      }
 
     if (
       !DEFAULT_COMPANIES.includes(company) ||
@@ -2170,9 +2226,11 @@ elements.projectForm.addEventListener(
       task,
       part,
       edited?.id,
-      status,
-      comment
-    );
+              status,
+        comment,
+        startDate,
+        endDate
+      );
 
     if (
       state.projects.some(
@@ -2285,11 +2343,14 @@ elements.startForm.addEventListener(
         project: projectLabel(project),
         task: project.task,
         part: project.part,
-        startedAt: new Date().toISOString()
+                  startedAt: new Date().toISOString(),
+          pausedMs: 0,
+          pausedAt: null
       }
     };
 
     if (persist(nextState)) {
+      lastInteraction = Date.now();
       showMessage("Chronomètre démarré.", "success");
       render();
     }
@@ -2319,7 +2380,7 @@ elements.finishButton.addEventListener(
       finishedAt: finishedAt.toISOString(),
       durationMs: Math.max(
         0,
-        finishedAt.getTime() - startedAt.getTime()
+        elapsedActiveMs(state.activeSession, finishedAt.getTime())
       )
     };
 
@@ -2508,9 +2569,8 @@ elements.billingRows.addEventListener(
       q("quick-name").textContent =
         `${active.project} · ${active.part} · ${active.task}`;
 
-      q("quick-clock").textContent = formatClock(
-        Date.now() - new Date(active.startedAt).getTime()
-      );
+              q("quick-clock").textContent = formatClock(elapsedActiveMs(active));
+        q("quick-resume").hidden = !active.pausedAt;
     }
   }
 
@@ -2570,7 +2630,8 @@ elements.billingRows.addEventListener(
     }
   );
 
-  q("quick-stop").addEventListener(
+      q("quick-resume").addEventListener("click", () => elements.resumeButton.click());
+    q("quick-stop").addEventListener(
     "click",
     () => {
 
@@ -2599,16 +2660,46 @@ elements.billingRows.addEventListener(
 })();
 
 
+/* Pause automatique après 10 minutes sans interaction avec la page.
+   Un navigateur ne détecte pas l'inactivité globale de Windows. */
+const IDLE_LIMIT_MS = 10 * 60 * 1000;
+let lastInteraction = Date.now();
+function elapsedActiveMs(active, now = Date.now()) {
+  const end = active.pausedAt ? new Date(active.pausedAt).getTime() : now;
+  return Math.max(0, end - new Date(active.startedAt).getTime() - (active.pausedMs || 0));
+}
+function checkIdle() {
+  if (!state?.activeSession || state.activeSession.pausedAt || syncBlocked || pendingWrites) return;
+  if (Date.now() - lastInteraction < IDLE_LIMIT_MS) return;
+  const cutoff = Math.max(new Date(state.activeSession.startedAt).getTime(), lastInteraction + IDLE_LIMIT_MS);
+  const activeSession = { ...state.activeSession, pausedAt: new Date(cutoff).toISOString() };
+  if (persist({ ...state, activeSession })) {
+    renderActiveSession();
+    showMessage("Chronomètre en pause après 10 minutes d'inactivité sur cette page.", "success");
+  }
+}
+for (const eventName of ["pointerdown", "keydown", "wheel", "touchstart"]) {
+  document.addEventListener(eventName, () => { checkIdle(); lastInteraction = Date.now(); }, { passive: true });
+}
+elements.resumeButton.addEventListener("click", () => {
+  const active = state?.activeSession;
+  if (!active?.pausedAt || syncBlocked || pendingWrites) return;
+  const pausedMs = (active.pausedMs || 0) + Math.max(0, Date.now() - new Date(active.pausedAt).getTime());
+  if (persist({ ...state, activeSession: { ...active, pausedMs, pausedAt: null } })) {
+    lastInteraction = Date.now();
+    renderActiveSession();
+    showMessage("Chronomètre repris.", "success");
+  }
+});
+window.setInterval(checkIdle, 1000);
+
 /* MISE A JOUR DU CHRONOMETRE PRINCIPAL */
 
 window.setInterval(() => {
 
   if (!state?.activeSession) return;
 
-  elements.timer.textContent = formatClock(
-    Date.now() -
-    new Date(state.activeSession.startedAt).getTime()
-  );
+  elements.timer.textContent = formatClock(elapsedActiveMs(state.activeSession));
 
 }, 1000);
 
