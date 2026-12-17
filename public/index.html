@@ -861,13 +861,25 @@ footer {
       </p>
     </div>
 
-    <div class="table-wrap">
-
-      <table>
-        <thead>
-          <tr>
-            <th>Projet</th>
-            <th>Tâche</th>
+          <div class="filter-bar">
+        <div class="field">
+          <label for="activity-date-sort">Trier les projets par échéance</label>
+          <select id="activity-date-sort">
+            <option value="proche">Date de fin la plus proche (défaut)</option>
+            <option value="asc">Date de fin croissante</option>
+            <option value="desc">Date de fin décroissante</option>
+            <option value="all">Ordre initial</option>
+          </select>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Projet</th>
+              <th>Date de début</th>
+              <th>Date de fin</th>
+              <th>Tâche</th>
             <th>Partie</th>
             <th class="numeric">Total heures</th>
             <th class="numeric">Sessions</th>
@@ -1190,7 +1202,8 @@ const elements = {
   message: $("#message"),
   totalHours: $("#total-hours"),
   totalSessions: $("#total-sessions"),
-  projectTotals: $("#project-totals"),
+      projectTotals: $("#project-totals"),
+    activityDateSort: $("#activity-date-sort"),
   historyList: $("#history-list"),
   historyEmpty: $("#history-empty"),
 
@@ -1617,9 +1630,26 @@ function renderTotals() {
     totalMilliseconds += session.durationMs;
   }
 
-  elements.projectTotals.replaceChildren();
-
-  for (const project of state.projects) {
+    elements.projectTotals.replaceChildren();
+  const today = new Date().toISOString().slice(0, 10);
+  const mode = elements.activityDateSort.value;
+  const sortedProjects = [...state.projects];
+  if (mode !== "all") {
+    sortedProjects.sort((a, b) => {
+      const aDate = a.endDate || "";
+      const bDate = b.endDate || "";
+      if (!aDate && !bDate) return 0;
+      if (!aDate) return 1;
+      if (!bDate) return -1;
+      if (mode === "proche") {
+        const aFuture = aDate >= today ? 0 : 1;
+        const bFuture = bDate >= today ? 0 : 1;
+        if (aFuture !== bFuture) return aFuture - bFuture;
+      }
+      return mode === "desc" ? bDate.localeCompare(aDate) : aDate.localeCompare(bDate);
+    });
+  }
+  for (const project of sortedProjects) {
 
     const totals = [...activities.get(project.id).values()];
 
@@ -1636,8 +1666,10 @@ function renderTotals() {
 
       const row = document.createElement("tr");
 
-      createCell(row, projectLabel(project));
-      createCell(row, total.task);
+              createCell(row, projectLabel(project));
+        createCell(row, project.startDate || "—");
+        createCell(row, project.endDate || "—");
+        createCell(row, total.task);
       createCell(row, total.part);
 
       createCell(
@@ -1689,13 +1721,14 @@ function renderTotals() {
 
   const totalRow = document.createElement("tr");
 
-  createCell(totalRow, "Total");
-  createCell(totalRow, "");
-  createCell(totalRow, "");
-
-  createCell(
-    totalRow,
-    formatHours(totalMilliseconds),
+      createCell(totalRow, "Total");
+    createCell(totalRow, "");
+    createCell(totalRow, "");
+    createCell(totalRow, "");
+    createCell(totalRow, "");
+    createCell(
+      totalRow,
+      formatHours(totalMilliseconds),
     "numeric"
   );
 
@@ -1705,9 +1738,8 @@ function renderTotals() {
     "numeric"
   );
 
-  createCell(totalRow, "");
-
-  elements.projectTotals.append(totalRow);
+      createCell(totalRow, "");
+    elements.projectTotals.append(totalRow);
 
   elements.totalHours.textContent =
     `${formatHours(totalMilliseconds)} h`;
@@ -1717,7 +1749,8 @@ function renderTotals() {
 }
 
 
-/* SAUVEGARDE AUTOMATIQUE DES NOTES */
+  elements.activityDateSort.addEventListener("change", renderTotals);
+  /* SAUVEGARDE AUTOMATIQUE DES NOTES */
 
 elements.projectTotals.addEventListener(
   "input",
