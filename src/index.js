@@ -13,7 +13,9 @@
 const encoder = new TextEncoder();
 
 const COOKIE_NAME = "tp_session";
-const SESSION_DURATION = 24 * 60 * 60;
+const MFA_COOKIE_NAME = "tp_mfa_pending";
+const MFA_PENDING_DURATION = 5 * 60;
+const SESSION_DURATION = 8 * 60 * 60;
 const MAX_BODY_SIZE = 5_000_000;
 
 // --------------------------------------
@@ -73,6 +75,299 @@ function fromBase64Url(value) {
 
   return Uint8Array.from(binary, char => char.charCodeAt(0));
 }
+// --------------------------------------
+// CHIFFREMENT DES SECRETS TOTP
+// AES-256-GCM
+// --------------------------------------
+
+async function getTotpKey(env) {
+  if (!env.TOTP_ENCRYPTION_KEY) {
+    throw new Error("TOTP_ENCRYPTION_KEY manquante");
+  }
+
+  const raw = Uint8Array.from(
+    atob(env.TOTP_ENCRYPTION_KEY),
+    c => c.charCodeAt(0)
+  );
+
+  if (raw.length !== 32) {
+    throw new Error("Clé TOTP invalide");
+  }
+
+  return crypto.subtle.importKey(
+    "raw",
+    raw,
+    { name: "AES-GCM" },
+    false,
+    ["encrypt", "decrypt"]
+  );
+}
+
+async function encryptTotpSecret(secret, env) {
+  const key = await getTotpKey(env);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+
+  const encrypted = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv },
+    key,
+    encoder.encode(secret)
+  );
+
+  return (
+    toBase64Url(iv) +
+    "." +
+    toBase64Url(new Uint8Array(encrypted))
+  );
+}
+
+// --------------------------------------
+// TOTP - RFC 6238
+// --------------------------------------
+
+const TOTP_PERIOD = 30;
+const TOTP_DIGITS = 6;
+
+const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+function generateTotpSecret() {
+  const bytes = crypto.getRandomValues(new Uint8Array(20));
+
+  let bits = 0;
+  let value = 0;
+  let result = "";
+
+  for (const byte of bytes) {
+    value = (value << 8) | byte;
+    bits += 8;
+
+    while (bits >= 5) {
+      result += BASE32_ALPHABET[
+        (value >>> (bits - 5)) & 31
+      ];
+      bits -= 5;
+    }
+  }
+
+  if (bits > 0) {
+    result += BASE32_ALPHABET[
+      (value << (5 - bits)) & 31
+    ];
+  }
+
+  return result;
+}
+
+function base32Decode(input) {
+  const clean = input.toUpperCase().replace(/=+$/, "");
+  let bits = 0;
+  let value = 0;
+  const output = [];
+
+  for (const char of clean) {
+    const index = BASE32_ALPHABET.indexOf(char);
+
+    if (index < 0) {
+      throw new Error("Secret TOTP invalide");
+    }
+
+    value = (value << 5) | index;
+    bits += 5;
+
+    if (bits >= 8) {
+      output.push((value >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+
+  return new Uint8Array(output);
+}
+
+async function generateTotpCode(secret, counter) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    base32Decode(secret),
+    { name: "HMAC", hash: "SHA-1" },
+    false,
+    ["sign"]
+  );
+
+  const buffer = new ArrayBuffer(8);
+  const view = new DataView(buffer);
+
+  view.setUint32(0, Math.floor(counter / 4294967296));
+  view.setUint32(4, counter >>> 0);
+
+  const signature = new Uint8Array(
+    await crypto.subtle.sign("HMAC", key, buffer)
+  );
+
+  const offset = signature[signature.length - 1] & 15;
+
+  const binary =
+    ((signature[offset] & 127) << 24) |
+    (signature[offset + 1] << 16) |
+    (signature[offset + 2] << 8) |
+    signature[offset + 3];
+
+  return String(binary % 1000000).padStart(6, "0");
+}
+// --------------------------------------
+// ENRÔLEMENT MICROSOFT AUTHENTICATOR
+// --------------------------------------
+
+function createTotpUri(username, secret) {
+  const issuer = "Temps projets";
+
+  const label = encodeURIComponent(
+    `${issuer}:${username}`
+  );
+
+  const params = new URLSearchParams({
+    secret,
+    issuer,
+    algorithm: "SHA1",
+    digits: "6",
+    period: "30"
+  });
+
+  return `otpauth://totp/${label}?${params.toString()}`;
+}
+// --------------------------------------
+// MFA - CODES DE RÉCUPÉRATION
+// --------------------------------------
+
+const RECOVERY_CODE_COUNT = 8;
+
+function generateRecoveryCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+
+  const hex = Array.from(bytes)
+    .map(b => b.toString(16).padStart(2, "0"))
+    .join("")
+    .toUpperCase();
+
+  return hex.match(/.{1,8}/g).join("-");
+}
+
+async function hashRecoveryCode(code, userId, env) {
+  const normalized = code
+    .replace(/-/g, "")
+    .trim()
+    .toUpperCase();
+
+  return await sign(
+    `recovery:${userId}:${normalized}`,
+    env.API_SECRET
+  );
+}
+
+async function generateRecoveryCodes(userId, env) {
+  const codes = [];
+
+  for (let i = 0; i < RECOVERY_CODE_COUNT; i++) {
+    const code = generateRecoveryCode();
+
+    codes.push({
+      id: crypto.randomUUID(),
+      code,
+      hash: await hashRecoveryCode(code, userId, env)
+    });
+  }
+
+  return codes;
+}
+async function saveRecoveryCodes(userId, env) {
+  const codes = await generateRecoveryCodes(userId, env);
+
+  const statements = [
+    env.DB.prepare(
+      "DELETE FROM tp_mfa_recovery WHERE user_id = ?"
+    ).bind(userId),
+
+    ...codes.map(item =>
+      env.DB.prepare(`
+        INSERT INTO tp_mfa_recovery
+          (id, user_id, code_hash)
+        VALUES (?, ?, ?)
+      `).bind(item.id, userId, item.hash)
+    )
+  ];
+
+  // Enregistrement groupé dans D1
+  await env.DB.batch(statements);
+
+  return codes.map(item => item.code);
+}
+
+
+// --------------------------------------
+// UTILISATION D'UN CODE DE RÉCUPÉRATION
+// --------------------------------------
+
+async function useRecoveryCode(userId, code, env) {
+  if (
+    typeof code !== "string" ||
+    !/^[A-Fa-f0-9]{8}(-[A-Fa-f0-9]{8}){3}$/.test(code)
+  ) {
+    return false;
+  }
+
+  const hash = await hashRecoveryCode(code, userId, env);
+
+  const result = await env.DB.prepare(`
+    UPDATE tp_mfa_recovery
+    SET used_at = CURRENT_TIMESTAMP
+    WHERE user_id = ?
+      AND code_hash = ?
+      AND used_at IS NULL
+  `).bind(userId, hash).run();
+
+  return result.meta.changes === 1;
+}
+async function verifyTotp(secret, code, lastUsedStep = -1) {
+  if (!/^\d{6}$/.test(code)) {
+    return null;
+  }
+
+  const currentStep = Math.floor(
+    Date.now() / 1000 / TOTP_PERIOD
+  );
+
+  for (let offset = -1; offset <= 1; offset++) {
+    const step = currentStep + offset;
+
+    if (step <= lastUsedStep) {
+      continue;
+    }
+
+    const expected = await generateTotpCode(secret, step);
+
+    if (expected === code) {
+      return step;
+    }
+  }
+
+  return null;
+}
+
+
+async function decryptTotpSecret(value, env) {
+  const [ivEncoded, encryptedEncoded] = value.split(".");
+
+  const key = await getTotpKey(env);
+
+  const decrypted = await crypto.subtle.decrypt(
+    {
+      name: "AES-GCM",
+      iv: fromBase64Url(ivEncoded)
+    },
+    key,
+    fromBase64Url(encryptedEncoded)
+  );
+
+  return new TextDecoder().decode(decrypted);
+}
+
 
 async function sign(value, secret) {
   const key = await crypto.subtle.importKey(
@@ -118,7 +413,76 @@ async function verifySignature(value, signature, secret) {
     return false;
   }
 }
+// --------------------------------------
+// SESSION TEMPORAIRE MFA
+// --------------------------------------
 
+async function createMfaPendingToken(env, user, type = "mfa_pending") {
+  const payload = JSON.stringify({
+    type,
+    uid: user.id,
+    sv: user.session_version,
+    exp: Math.floor(Date.now() / 1000) + MFA_PENDING_DURATION
+  });
+
+  const encoded = toBase64Url(encoder.encode(payload));
+  const signature = await sign(encoded, env.API_SECRET);
+
+  return `${encoded}.${signature}`;
+}
+
+async function getMfaPendingSession(
+  request,
+  env,
+  expectedType = "mfa_pending"
+) {
+  const token = getCookie(request, MFA_COOKIE_NAME);
+
+  if (!token) return null;
+
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+
+  const [payload, signature] = parts;
+
+  if (!await verifySignature(payload, signature, env.API_SECRET)) {
+    return null;
+  }
+
+  try {
+    const data = JSON.parse(
+      new TextDecoder().decode(fromBase64Url(payload))
+    );
+
+    if (
+      data.type !== expectedType  ||
+      typeof data.uid !== "string" ||
+      !Number.isInteger(data.sv) ||
+      !Number.isFinite(data.exp) ||
+      data.exp <= Math.floor(Date.now() / 1000)
+    ) {
+      return null;
+    }
+
+    const user = await env.DB.prepare(
+      `SELECT id, username, role, enabled, session_version
+       FROM tp_users WHERE id = ?`
+    ).bind(data.uid).first();
+
+    if (
+      !user ||
+      !user.enabled ||
+      user.session_version !== data.sv
+    ) {
+      return null;
+    }
+
+    return { ...data, user };
+
+  } catch {
+    return null;
+  }
+}
 // --------------------------------------
 // SESSIONS
 // --------------------------------------
@@ -129,12 +493,13 @@ async function createSession(env, user) {
 
   const csrf = crypto.randomUUID();
 
-  const payload = JSON.stringify({
-    exp: expiration,
-    csrf,
-    uid: user.id,
-    sv: user.session_version
-  });
+const payload = JSON.stringify({
+  exp: expiration,
+  csrf,
+  uid: user.id,
+  sv: user.session_version,
+  mfa: true
+});
 
   const encodedPayload = toBase64Url(
     encoder.encode(payload)
@@ -177,13 +542,14 @@ async function getSession(request, env) {
 
     const session = JSON.parse(decoded);
 
-    if (
-      !Number.isFinite(session.exp) ||
-      session.exp <= Math.floor(Date.now() / 1000) ||
-      typeof session.csrf !== "string"
-    ) {
-      return null;
-    }
+if (
+  !Number.isFinite(session.exp) ||
+  session.exp <= Math.floor(Date.now() / 1000) ||
+  typeof session.csrf !== "string" ||
+  session.mfa !== true
+) {
+  return null;
+}
 
       // Vérifier que la session appartient à un utilisateur
     if (
@@ -206,6 +572,16 @@ async function getSession(request, env) {
       !user.enabled ||
       user.session_version !== session.sv
     ) {
+      return null;
+    }
+    // Refuser les sessions si la MFA n'est pas activée
+    const mfa = await env.DB.prepare(`
+      SELECT enabled
+      FROM tp_user_mfa
+      WHERE user_id = ?
+    `).bind(user.id).first();
+
+    if (!mfa || mfa.enabled !== 1) {
       return null;
     }
 
@@ -231,10 +607,432 @@ function requireCsrf(request, session) {
 // --------------------------------------
 
 function loginPage() {
-  return new Response(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Temps projets - Connexion</title>
-  <style>body{font:16px Arial;background:#f4f6fa;min-height:100vh;display:grid;place-items:center;margin:0}.card{background:white;padding:30px;border-radius:14px;box-shadow:0 4px 20px #0002;width:min(340px,85vw)}input,button{box-sizing:border-box;width:100%;padding:12px;margin:8px 0;border-radius:6px}button{background:#2457d6;color:white;border:0;cursor:pointer}#error{color:#a00020}</style></head><body><div class="card"><h1>Temps projets</h1>
-  <form id="login"><label>Identifiant<input id="username" autocomplete="username" required></label><label>Mot de passe<input id="password" type="password" autocomplete="current-password" required></label><button>Se connecter</button></form><p id="error" role="alert"></p></div>
-  <script>document.getElementById('login').addEventListener('submit',async e=>{e.preventDefault();const error=document.getElementById('error');error.textContent='';try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:document.getElementById('username').value,password:document.getElementById('password').value})});const data=await r.json();if(r.ok)location.href='/';else error.textContent=data.error+(data.retryAfter?(' Réessayez dans '+Math.ceil(data.retryAfter/60)+' min.'):data.remaining!==undefined?(' ('+data.remaining+' essai(s) restant(s))'):'');}catch{error.textContent='Connexion indisponible';}});</script></body></html>`, {headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+  return new Response(`
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Temps projets - Connexion</title>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f4f6fa;
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+    }
+
+    .card {
+      background: white;
+      padding: 30px;
+      border-radius: 14px;
+      box-shadow: 0 4px 20px #0002;
+      width: min(340px, 85vw);
+    }
+
+    input, button {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 12px;
+      margin: 8px 0;
+      border-radius: 6px;
+    }
+
+    button {
+      background: #2457d6;
+      color: white;
+      border: 0;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
+
+    #error {
+      color: #a00020;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="card">
+    <h1>Temps projets</h1>
+
+    <form id="loginForm">
+      <label>
+        Identifiant
+        <input
+          id="username"
+          autocomplete="username"
+          required
+        >
+      </label>
+
+      <label>
+        Mot de passe
+        <input
+          id="password"
+          type="password"
+          autocomplete="current-password"
+          required
+        >
+      </label>
+
+      <button type="submit">
+        Se connecter
+      </button>
+    </form>
+
+    <form id="mfaForm" hidden>
+      <h2>Double authentification</h2>
+
+      <p>
+        Saisis le code à 6 chiffres affiché
+        dans Microsoft Authenticator.
+      </p>
+
+      <label>
+        Code de sécurité
+        <input
+          id="mfaCode"
+          type="text"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          pattern="[0-9]{6}"
+          maxlength="6"
+        >
+      </label>
+<p>
+  Tu n'as plus accès à Microsoft Authenticator ?
+  Utilise un code de récupération.
+</p>
+
+<label for="recoveryCode">
+  Code de récupération (facultatif)
+</label>
+
+<input
+  id="recoveryCode"
+  type="text"
+  autocomplete="off"
+  placeholder="XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX"
+>
+      <button type="submit">
+        Vérifier le code
+      </button>
+
+      <button type="button" id="backButton">
+        Retour
+      </button>
+    </form>
+<form id="enrollmentForm" hidden>
+  <h2>Configurer Microsoft Authenticator</h2>
+
+  <p>
+    Pour sécuriser ton compte, configure la double
+    authentification avant d'accéder à Temps projets.
+  </p>
+
+  <button type="button" id="setupMfaButton">
+    Configurer Authenticator
+  </button>
+
+  <div id="enrollmentDetails" hidden>
+    <p>
+      Ajoute un compte dans Microsoft Authenticator
+      avec la clé affichée ci-dessous.
+    </p>
+
+    <label for="totpSecret">Clé de configuration</label>
+    <input
+      id="totpSecret"
+      type="text"
+      readonly
+      autocomplete="off"
+    >
+
+    <label for="enrollmentCode">
+      Code Authenticator à 6 chiffres
+    </label>
+
+    <input
+      id="enrollmentCode"
+      type="text"
+      inputmode="numeric"
+      autocomplete="one-time-code"
+      pattern="[0-9]{6}"
+      maxlength="6"
+      required
+    >
+
+    <button type="submit">
+      Activer la double authentification
+    </button>
+  </div>
+</form>
+    <p id="error" role="alert"></p>
+  </div>
+
+  <script>
+    const loginForm = document.getElementById("loginForm");
+    const mfaForm = document.getElementById("mfaForm");
+    const error = document.getElementById("error");
+
+    function showLogin() {
+      mfaForm.hidden = true;
+      loginForm.hidden = false;
+      error.textContent = "";
+    }
+
+    function showMfa() {
+      loginForm.hidden = true;
+      mfaForm.hidden = false;
+      error.textContent = "";
+      document.getElementById("mfaCode").focus();
+    }
+function showEnrollment() {
+  loginForm.hidden = true;
+  mfaForm.hidden = true;
+
+  document.getElementById("enrollmentForm").hidden = false;
+
+  error.textContent = "";
+}
+    async function postJson(path, data) {
+      const response = await fetch(path, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(data)
+      });
+
+      const result = await response.json();
+
+      return { response, result };
+    }
+
+    loginForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      error.textContent = "";
+
+      const button = loginForm.querySelector(
+        'button[type="submit"]'
+      );
+
+      button.disabled = true;
+
+      try {
+        const { response, result } = await postJson(
+          "/api/login",
+          {
+            username: document.getElementById("username").value,
+            password: document.getElementById("password").value
+          }
+        );
+
+        if (!response.ok) {
+          error.textContent =
+            result.error || "Connexion refusée";
+          return;
+        }
+
+        if (result.mfaRequired) {
+          document.getElementById("password").value = "";
+          showMfa();
+          return;
+        }
+if (result.enrollmentRequired) {
+  document.getElementById("password").value = "";
+  showEnrollment();
+  return;
+}
+        window.location.replace("/");
+
+      } catch {
+        error.textContent = "Connexion indisponible";
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    mfaForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      error.textContent = "";
+
+      const button = mfaForm.querySelector(
+        'button[type="submit"]'
+      );
+
+      button.disabled = true;
+
+      try {
+const code = document.getElementById("mfaCode").value.trim();
+
+const recoveryCode = document
+  .getElementById("recoveryCode")
+  .value.trim();
+
+if (!code && !recoveryCode) {
+  error.textContent =
+    "Saisis un code Authenticator ou un code de récupération.";
+  return;
+}
+
+if (code && recoveryCode) {
+  error.textContent =
+    "Utilise un seul type de code à la fois.";
+  return;
+}
+const { response, result } = await postJson(
+  "/api/mfa/verify",
+  recoveryCode
+    ? { recoveryCode }
+    : { code }
+);
+        if (!response.ok) {
+          error.textContent =
+            result.error || "Code incorrect";
+
+          if (response.status === 401) {
+            error.textContent +=
+              ". Si la session MFA a expiré, reconnecte-toi.";
+          }
+
+          return;
+        }
+
+        window.location.replace("/");
+
+      } catch {
+        error.textContent = "Vérification indisponible";
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    document.getElementById("backButton")
+      .addEventListener("click", showLogin);
+document.getElementById("setupMfaButton")
+  .addEventListener("click", async () => {
+    error.textContent = "";
+
+    const button = document.getElementById("setupMfaButton");
+    button.disabled = true;
+
+    try {
+      const { response, result } = await postJson(
+        "/api/mfa/setup",
+        {}
+      );
+
+      if (!response.ok) {
+        error.textContent = result.error || "Erreur de configuration";
+        return;
+      }
+
+      const uri = result.otpauthUrl;
+
+      if (typeof uri !== "string") {
+        error.textContent = "Clé Authenticator introuvable";
+        return;
+      }
+
+      const secret = new URL(uri).searchParams.get("secret");
+
+      document.getElementById("totpSecret").value = secret || "";
+      document.getElementById("enrollmentDetails").hidden = false;
+
+    } catch {
+      error.textContent = "Configuration indisponible";
+    } finally {
+      button.disabled = false;
+    }
+  });
+document.getElementById("enrollmentForm")
+  .addEventListener("submit", async event => {
+
+    event.preventDefault();
+    error.textContent = "";
+
+    const code = document.getElementById("enrollmentCode").value;
+
+    try {
+      const { response, result } = await postJson(
+        "/api/mfa/confirm",
+        { code }
+      );
+
+      if (!response.ok) {
+        error.textContent = result.error || "Code incorrect";
+        return;
+      }
+
+      // Effacer la clé affichée après activation
+      document.getElementById("totpSecret").value = "";
+
+const codes = result.recoveryCodes;
+
+if (!Array.isArray(codes) || codes.length !== 8) {
+  error.textContent =
+    "MFA activée, mais codes de récupération indisponibles.";
+  return;
+}
+
+document.getElementById("enrollmentForm").hidden = true;
+
+const container = document.createElement("div");
+container.id = "recoveryCodes";
+
+const title = document.createElement("h2");
+title.textContent = "Codes de récupération";
+
+const message = document.createElement("p");
+message.textContent =
+  "Conserve ces 8 codes dans un endroit sûr. " +
+  "Ils ne seront plus affichés.";
+
+const list = document.createElement("pre");
+list.textContent = codes.join("\\n");
+list.style.whiteSpace = "pre-wrap";
+
+const button = document.createElement("button");
+button.type = "button";
+button.textContent = "J'ai enregistré mes codes";
+
+button.addEventListener("click", () => {
+  list.textContent = "";
+  window.location.replace("/");
+});
+
+container.append(title, message, list, button);
+
+document.querySelector(".card").append(container);
+
+    } catch {
+      error.textContent = "Confirmation indisponible";
+    }
+  });
+  </script>
+</body>
+</html>
+`, {
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff"
+    }
+  });
 }
 
 // --------------------------------------
@@ -420,11 +1218,64 @@ async function login(request,env) {
     }
     return json({error:"Identifiants incorrects"},401);
   }
-  await env.DB.prepare("UPDATE tp_users SET failed_attempts=0,failure_window_start=NULL,locked_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(user.id).run();
-  await logAttempt(env,user,username,ipHash,"success",time);
-  const session=await createSession(env,user);
-  return json({ok:true,role:user.role},200,{"Set-Cookie":`${COOKIE_NAME}=${session.token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${SESSION_DURATION}`});
-}
+  // Mot de passe valide : vérifier si la MFA est activée.
+  const mfa = await env.DB.prepare(
+    "SELECT enabled FROM tp_user_mfa WHERE user_id = ?"
+  ).bind(user.id).first();
+
+  if (mfa?.enabled) {
+    const token = await createMfaPendingToken(env, user);
+
+    return json(
+      { ok: true, mfaRequired: true },
+      200,
+      {
+        "Set-Cookie":
+          `${MFA_COOKIE_NAME}=${token}; HttpOnly; Secure; ` +
+          `SameSite=Strict; Path=/; Max-Age=${MFA_PENDING_DURATION}`
+      }
+    );
+  }
+
+  // MFA non activée : connexion classique temporairement autorisée
+  // pour permettre l'enrôlement initial.
+  await env.DB.prepare(
+    "UPDATE tp_users SET failed_attempts=0,failure_window_start=NULL,locked_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?"
+  ).bind(user.id).run();
+
+  await logAttempt(env, user, username, ipHash, "success", time);
+
+  // MFA non activée : enrôlement obligatoire.
+  // Aucune session complète n'est créée.
+
+  const token = await createMfaPendingToken(
+    env,
+    user,
+    "mfa_enrollment"
+  );
+
+  const response = json({
+    ok: true,
+    enrollmentRequired: true
+  });
+
+  response.headers.append(
+    "Set-Cookie",
+    `${MFA_COOKIE_NAME}=${token}; HttpOnly; Secure; ` +
+    `SameSite=Strict; Path=/; Max-Age=${MFA_PENDING_DURATION}`
+  );
+
+  return response;
+
+  return json(
+    { ok: true, role: user.role },
+    200,
+    {
+      "Set-Cookie":
+        `${COOKIE_NAME}=${session.token}; HttpOnly; Secure; ` +
+        `SameSite=Strict; Path=/; Max-Age=${SESSION_DURATION}`
+    }
+  );}
 async function adminAction(request,env,session,path,method) {
   if(session.user.role!=="admin") return json({error:"Accès réservé à l'administrateur"},403);
   if(method==="GET" && path==="/api/admin/users") {
@@ -475,13 +1326,425 @@ async function adminAction(request,env,session,path,method) {
 }
 
 // --------------------------------------
-// WORKER PRINCIPAL
+// MFA - ENROLEMENT TOTP
 // --------------------------------------
 
-export default {
+async function setupMfa(request, env) {
 
-  async fetch(request, env) {
+  // Vérifier la session temporaire d'enrôlement
+  const session = await getMfaPendingSession(
+    request,
+    env,
+    "mfa_enrollment"
+  );
 
+  if (!session?.user?.id) {
+    return json({
+      error: "Session d'inscription MFA invalide ou expirée"
+    }, 401);
+  }
+
+  // Vérifier l'origine de la requête
+  const origin = request.headers.get("Origin");
+  const expectedOrigin = new URL(request.url).origin;
+
+  if (origin !== expectedOrigin) {
+    return json({
+      error: "Origine de requête non autorisée"
+    }, 403);
+  }
+
+  const existing = await env.DB.prepare(
+    "SELECT enabled FROM tp_user_mfa WHERE user_id = ?"
+  ).bind(session.user.id).first();
+
+  if (existing?.enabled) {
+    return json({
+      error: "Double authentification déjà activée"
+    }, 409);
+  }
+
+  const secret = generateTotpSecret();
+  const encrypted = await encryptTotpSecret(secret, env);
+
+  await env.DB.prepare(`
+    INSERT INTO tp_user_mfa (user_id, secret_encrypted, enabled)
+    VALUES (?, ?, 0)
+    ON CONFLICT(user_id)
+    DO UPDATE SET
+      secret_encrypted = excluded.secret_encrypted,
+      enabled = 0,
+      last_used_step = NULL
+  `).bind(session.user.id, encrypted).run();
+
+  return json({
+    ok: true,
+    otpauthUrl: createTotpUri(
+      session.user.username,
+      secret
+    )
+  });
+}
+// --------------------------------------
+// MFA - CONFIRMATION DE L'ENROLEMENT
+// --------------------------------------
+
+async function confirmMfa(request, env) {
+  const session = await getMfaPendingSession(
+    request,
+    env,
+    "mfa_enrollment"
+  );
+
+  if (!session?.user?.id) {
+    return json({
+      error: "Session d'inscription MFA invalide ou expirée"
+    }, 401);
+  }
+
+  const origin = request.headers.get("Origin");
+  const expectedOrigin = new URL(request.url).origin;
+
+  if (origin !== expectedOrigin) {
+    return json({
+      error: "Origine non autorisée"
+    }, 403);
+  }
+
+const body = await request.json().catch(() => null);
+
+const code = body?.code;
+const recoveryCode = body?.recoveryCode;
+
+const isRecovery =
+  typeof recoveryCode === "string" &&
+  recoveryCode.length > 0;
+
+if (isRecovery) {
+  if (
+    !/^[A-Fa-f0-9]{8}(-[A-Fa-f0-9]{8}){3}$/.test(recoveryCode)
+  ) {
+    return json({ error: "Code de récupération invalide" }, 422);
+  }
+} else if (
+  typeof code !== "string" ||
+  !/^\d{6}$/.test(code)
+) {
+  return json({ error: "Code Authenticator invalide" }, 422);
+}
+
+  if (typeof code !== "string" || !/^\d{6}$/.test(code)) {
+    return json({ error: "Code invalide" }, 422);
+  }
+
+  const record = await env.DB.prepare(
+    `SELECT secret_encrypted, enabled, last_used_step
+     FROM tp_user_mfa
+     WHERE user_id = ?`
+  ).bind(session.user.id).first();
+
+  if (!record) {
+    return json({ error: "Configuration MFA introuvable" }, 404);
+  }
+
+  if (record.enabled) {
+    return json({ error: "MFA déjà activée" }, 409);
+  }
+
+  const secret = await decryptTotpSecret(
+    record.secret_encrypted,
+    env
+  );
+
+  const step = await verifyTotp(
+    secret,
+    code,
+    record.last_used_step ?? -1
+  );
+
+  if (step === null) {
+    return json({ error: "Code incorrect ou expiré" }, 401);
+  }
+
+  await env.DB.prepare(`
+    UPDATE tp_user_mfa
+    SET enabled = 1,
+        last_used_step = ?
+    WHERE user_id = ?
+      AND enabled = 0
+  `).bind(step, session.user.id).run();
+
+  // Révoquer toutes les sessions créées avant l'activation MFA
+  await env.DB.prepare(`
+    UPDATE tp_users
+    SET session_version = session_version + 1,
+        updated_at = CURRENT_TIMESTAMP
+    WHERE id = ?
+  `).bind(session.user.id).run();
+
+const recoveryCodes = await saveRecoveryCodes(
+  session.user.id,
+  env
+);
+
+const response = json({
+  ok: true,
+  message: "Double authentification activée",
+  recoveryCodes
+});
+
+// Supprimer le cookie temporaire d'enrôlement
+response.headers.append(
+  "Set-Cookie",
+  `${MFA_COOKIE_NAME}=; HttpOnly; Secure; ` +
+  "SameSite=Strict; Path=/; Max-Age=0"
+);
+
+return response;
+}
+// --------------------------------------
+// MFA - VALIDATION DU SECOND FACTEUR
+// --------------------------------------
+
+async function verifyMfaLogin(request, env) {
+  const pending = await getMfaPendingSession(request, env);
+
+  if (!pending) {
+    return json({ error: "Session MFA expirée" }, 401);
+  }
+
+  const user = pending.user;
+  const time = nowSec();
+
+  // Réserver une tentative avant de vérifier le code.
+  // Limite : 5 tentatives sur 15 minutes.
+  const reserved = await env.DB.prepare(`
+    UPDATE tp_user_mfa
+    SET
+      attempt_count = CASE
+        WHEN attempt_window_start IS NULL
+          OR attempt_window_start <= ?
+        THEN 1
+        ELSE attempt_count + 1
+      END,
+      attempt_window_start = CASE
+        WHEN attempt_window_start IS NULL
+          OR attempt_window_start <= ?
+        THEN ?
+        ELSE attempt_window_start
+      END
+    WHERE user_id = ?
+      AND enabled = 1
+      AND (
+        attempt_window_start IS NULL
+        OR attempt_window_start <= ?
+        OR attempt_count < 5
+      )
+    RETURNING attempt_count
+  `).bind(
+    time - 900,
+    time - 900,
+    time,
+    user.id,
+    time - 900
+  ).first();
+
+  if (!reserved) {
+    return json(
+      { error: "Trop de tentatives MFA", retryAfter: 900 },
+      429,
+      { "Retry-After": "900" }
+    );
+  }
+  // Lire le code fourni
+  const body = await request.json().catch(() => null);
+
+  const code = body?.code;
+  const recoveryCode = body?.recoveryCode;
+
+  const isRecovery =
+    typeof recoveryCode === "string" &&
+    recoveryCode.length > 0;
+
+  // Un seul type de code à la fois
+  if (isRecovery && code) {
+    return json({
+      error: "Utilise un seul type de code"
+    }, 422);
+  }
+
+  // Vérifier que la MFA est activée
+  const record = await env.DB.prepare(`
+    SELECT secret_encrypted, enabled, last_used_step
+    FROM tp_user_mfa
+    WHERE user_id = ?
+  `).bind(user.id).first();
+
+  if (!record?.enabled) {
+    return json({
+      error: "MFA non activée"
+    }, 403);
+  }
+
+  let valid = false;
+
+  if (isRecovery) {
+
+    // Validation du code de récupération
+    valid = await useRecoveryCode(
+      user.id,
+      recoveryCode,
+      env
+    );
+
+  } else {
+
+    // Validation du code Microsoft Authenticator
+    if (
+      typeof code !== "string" ||
+      !/^\d{6}$/.test(code)
+    ) {
+      return json({
+        error: "Code Authenticator invalide"
+      }, 422);
+    }
+
+    const secret = await decryptTotpSecret(
+      record.secret_encrypted,
+      env
+    );
+
+    const step = await verifyTotp(
+      secret,
+      code,
+      record.last_used_step ?? -1
+    );
+
+    if (step !== null) {
+
+      // Empêcher la réutilisation du même code TOTP
+      const updated = await env.DB.prepare(`
+        UPDATE tp_user_mfa
+        SET last_used_step = ?
+        WHERE user_id = ?
+          AND enabled = 1
+          AND (
+            last_used_step IS NULL
+            OR last_used_step < ?
+          )
+      `).bind(step, user.id, step).run();
+
+      valid = updated.meta.changes === 1;
+    }
+  }
+
+  // Code incorrect ou déjà utilisé
+  if (!valid) {
+
+    await env.DB.prepare(`
+      INSERT INTO tp_mfa_attempts
+        (id, user_id, attempted_at, success)
+      VALUES (?, ?, ?, 0)
+    `).bind(
+      crypto.randomUUID(),
+      user.id,
+      time
+    ).run();
+
+    return json({
+      error: "Code incorrect, expiré ou déjà utilisé"
+    }, 401);
+  }
+
+  await env.DB.prepare(`
+    INSERT INTO tp_mfa_attempts
+    (id, user_id, attempted_at, success)
+    VALUES (?, ?, ?, 1)
+  `).bind(crypto.randomUUID(), user.id, time).run();
+
+  const session = await createSession(env, user);
+
+  const response = json({ ok: true, role: user.role });
+
+response.headers.append(
+  "Set-Cookie",
+  `${COOKIE_NAME}=${session.token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${SESSION_DURATION}`
+);
+
+response.headers.append(
+  "Set-Cookie",
+  `${MFA_COOKIE_NAME}=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0`
+);
+
+return response;     
+}
+
+// --------------------------------------
+// WORKER PRINCIPAL
+// --------------------------------------
+// --------------------------------------
+// EN-TETES HTTP DE SECURITE
+// --------------------------------------
+
+function secureResponse(response, request) {
+
+  const headers = new Headers(response.headers);
+
+  headers.set(
+    "X-Content-Type-Options",
+    "nosniff"
+  );
+
+  headers.set(
+    "X-Frame-Options",
+    "DENY"
+  );
+
+  headers.set(
+    "Referrer-Policy",
+    "no-referrer"
+  );
+
+  headers.set(
+    "Permissions-Policy",
+    "camera=(), microphone=(), geolocation=()"
+  );
+
+  // HSTS uniquement en HTTPS
+  if (new URL(request.url).protocol === "https:") {
+    headers.set(
+      "Strict-Transport-Security",
+      "max-age=31536000"
+    );
+  }
+
+  // Politique compatible avec les scripts HTML actuels.
+  // À renforcer ultérieurement avec des nonces ou des hashes.
+  headers.set(
+    "Content-Security-Policy",
+    [
+      "default-src 'self'",
+      "script-src 'self' 'unsafe-inline'",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data:",
+      "connect-src 'self'",
+      "font-src 'self'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "frame-ancestors 'none'",
+      "form-action 'self'"
+    ].join("; ")
+  );
+
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers
+  });
+}
+const appHandler = {
+  async fetch(request, env) 
+  {
     try {
 
       if (!env.DB || !env.API_SECRET) {
@@ -498,10 +1761,16 @@ export default {
       const path = url.pathname;
       const method = request.method;
       if (path === "/api/login" && method === "POST") return await login(request,env);
-
-      // Vérification de session
+if (path === "/api/mfa/verify" && method === "POST") {
+  return await verifyMfaLogin(request, env);
+}      // Vérification de session
       const session = await getSession(request, env);
-
+if (path === "/api/mfa/setup" && method === "POST") {
+  return await setupMfa(request, env);
+}
+if (path === "/api/mfa/confirm" && method === "POST") {
+  return await confirmMfa(request, env);
+}
       if (path === "/" && method === "GET") {
   if (!session) {
     return loginPage();
@@ -571,5 +1840,17 @@ export default {
         error: "Erreur interne du serveur"
       }, 500);
     }
+  }
+};
+
+export default {
+  async fetch(request, env, ctx) {
+    const response = await appHandler.fetch(
+      request,
+      env,
+      ctx
+    );
+
+    return secureResponse(response, request);
   }
 };
