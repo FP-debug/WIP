@@ -31,3 +31,18 @@ temps_projets_import.sql
 
 # PyCharm
 .idea/
+
+# Scripts locaux de gestion des comptes
+create_admin.cjs
+
+# Cloudflare local
+.wrangler/
+
+# Scripts locaux
+create_admin.cjs
+create_admin_local.cjs
+backup_d1.ps1
+
+# Backend Python local
+backend.py
+requirements.txt
