@@ -7,6 +7,47 @@
 <title>Temps projets</title>
 
 <style>
+
+.nav-item[hidden] {
+  display: none !important;
+}
+
+/* CALENDRIER DES PROJETS */
+
+#activity-calendar-grid {
+  width: 100%;
+  overflow-x: auto;
+}
+
+#activity-calendar-grid table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+#activity-calendar-grid th {
+  padding: 12px;
+  text-align: center;
+  background: #f1f5f9;
+}
+
+#activity-calendar-grid td {
+  height: 110px;
+  vertical-align: top;
+  padding: 8px;
+  border: 1px solid #e2e8f0;
+  overflow-wrap: anywhere;
+}
+
+#activity-calendar-grid td strong {
+  display: block;
+  margin-bottom: 8px;
+}
+
+#activity-calendar-grid td:has(strong):hover {
+  background: #f8fafc;
+}
+
 :root {
   font-family: Inter, "Segoe UI", sans-serif;
   color: #17212b;
@@ -642,7 +683,13 @@ footer {
       <span class="nav-index">03</span>
       <span>Suivi facturation</span>
     </button>
-
+    <button class="nav-item"
+        type="button"
+        data-view="services-view"
+        hidden>
+  <span class="nav-index">04</span>
+  <span>Prestations</span>
+</button>
   </nav>
 
   <p class="sidebar-note">
@@ -707,12 +754,18 @@ footer {
       </div>
 
       <div>
-        <label for="project-task">Tâche</label>
-        <input id="project-task"
-               maxlength="120"
-               placeholder="Ex. Calcul de flex"
-               required>
-      </div>
+  <label for="project-task-select">Tâche existante</label>
+  <select id="project-task-select">
+    <option value="">Choisir une tâche...</option>
+  </select>
+</div>
+
+<div>
+  <label for="project-task">Nouvelle tâche</label>
+  <input id="project-task"
+         maxlength="120"
+         placeholder="Saisir une nouvelle tâche">
+</div>
 
       <div>
         <label for="project-part">Partie de la tâche</label>
@@ -782,8 +835,32 @@ footer {
 <section id="activity-view"
          class="view"
          aria-label="Suivi activité">
+<!-- CALENDRIER INTEGRE AU SUIVI ACTIVITE -->
 
-  <section class="card tracker">
+<section class="card table-card">
+
+  <div class="table-header">
+    <h2>Calendrier des projets</h2>
+  </div>
+
+  <div class="filter-bar">
+
+    <button id="activity-calendar-prev" type="button">
+      Mois précédent
+    </button>
+
+    <h3 id="activity-calendar-month"></h3>
+
+    <button id="activity-calendar-next" type="button">
+      Mois suivant
+    </button>
+
+  </div>
+
+  <div id="activity-calendar-grid"></div>
+
+</section>
+  <section class="card tracker" hidden>
 
     <div class="section-heading">
       <div>
@@ -913,6 +990,37 @@ footer {
 
 </section>
 
+<!-- ONGLET CALENDRIER -->
+
+<section id="calendar-view"
+         class="view"
+         aria-label="Suivi calendrier">
+
+  <article class="card">
+
+    <div class="table-header">
+      <h2>Suivi calendrier</h2>
+    </div>
+
+    <div class="filter-bar">
+
+      <button id="calendar-prev" type="button">
+        Mois précédent
+      </button>
+
+      <h3 id="calendar-month"></h3>
+
+      <button id="calendar-next" type="button">
+        Mois suivant
+      </button>
+
+    </div>
+
+    <div id="calendar-grid"></div>
+
+  </article>
+
+</section>
 
 <!-- ONGLET FACTURATION -->
 
@@ -990,7 +1098,83 @@ footer {
   </section>
 
 </section>
+<!-- ONGLET PRESTATIONS -->
 
+<section id="services-view"
+         class="view"
+         aria-label="Prestations"
+         hidden>
+
+  <article class="card">
+
+    <h2>Prestations</h2>
+
+    <div class="filter-bar">
+
+      <div class="field">
+        <label for="service-company">Entreprise</label>
+        <select id="service-company">
+          <option value="">Choisir une entreprise...</option>
+          <option value="Vouma">Vouma</option>
+          <option value="Architecture">Architecture</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="service-client">Client</label>
+        <select id="service-client" disabled>
+          <option value="">Choisir un client...</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="service-type">Type d'installation</label>
+        <select id="service-type">
+          <option value="vapeur">Vapeur</option>
+          <option value="eauChaude">Eau chaude</option>
+        </select>
+      </div>
+
+    </div>
+
+  </article>
+
+  <section class="card table-card">
+
+    <div class="table-header">
+      <h2>Catalogue des prestations</h2>
+      <p class="section-hint">
+        Prestations et tarifs associés au client sélectionné.
+      </p>
+    </div>
+
+    <div class="table-wrap">
+
+      <table class="billing-table">
+
+        <thead>
+          <tr>
+            <th>Prestation</th>
+            <th>Tarif Vapeur (€)</th>
+            <th>Tarif Eau chaude (€)</th>
+            <th>Quantité</th>
+            <th>Montant (€)</th>
+          </tr>
+        </thead>
+
+        <tbody id="service-rows"></tbody>
+
+      </table>
+
+    </div>
+
+    <p id="service-message"
+       class="message"
+       role="status"></p>
+
+  </section>
+
+</section>
 </main>
 
 <footer>
@@ -1211,6 +1395,7 @@ const elements = {
   projectCompany: $("#project-company"),
   projectClient: $("#project-client"),
   projectName: $("#project-name"),
+  projectTaskSelect: $("#project-task-select"),
   projectTask: $("#project-task"),
   projectPart: $("#project-part"),
   projectStatus: $("#project-status"),
@@ -1249,12 +1434,17 @@ function loadState() {
     const projects = createDefaultProjects();
 
     return {
-      projects,
-      sessions: [],
-      activeSession: null,
-      billing: createDefaultBilling(projects),
-      activityNotes: {}
-    };
+  projects,
+  sessions: [],
+  activeSession: null,
+  billing: createDefaultBilling(projects),
+  activityNotes: {},
+  taskCatalogs: {
+    Vouma: [],
+    Architecture: []
+  },
+  calendarEvents: []
+};
   }
 
   const savedState = JSON.parse(saved);
@@ -1366,6 +1556,34 @@ function loadState() {
       activeSession.projectId = match.id;
     }
   }
+  // Catalogues de tâches par entreprise
+  const taskCatalogs = {
+    Vouma: [],
+    Architecture: []
+  };
+
+  for (const company of DEFAULT_COMPANIES) {
+    const savedTasks = savedState.taskCatalogs?.[company];
+
+    const existingTasks = projects
+      .filter(p => p.company === company)
+      .map(p => p.task?.trim())
+      .filter(Boolean);
+
+    taskCatalogs[company] = [
+      ...new Set([
+        ...(Array.isArray(savedTasks)
+          ? savedTasks.filter(t => typeof t === "string")
+          : []),
+        ...existingTasks
+      ])
+    ];
+  }
+
+  // Préparation du calendrier
+  const calendarEvents = Array.isArray(savedState.calendarEvents)
+    ? savedState.calendarEvents
+    : [];
 
   return {
     ...savedState,
@@ -1373,6 +1591,8 @@ function loadState() {
     sessions: savedState.sessions,
     activeSession,
     billing,
+    taskCatalogs,
+    calendarEvents,
     activityNotes:
       savedState.activityNotes &&
       typeof savedState.activityNotes === "object" &&
@@ -2008,7 +2228,152 @@ function render() {
   renderActiveSession();
   renderBilling();
 }
+function updateServiceClients() {
+  const company = document.getElementById("service-company").value;
+  const select = document.getElementById("service-client");
 
+  select.replaceChildren();
+  select.add(new Option("Choisir un client...", ""));
+
+  const clients = [
+    ...new Set(
+      state.projects
+        .filter(project => project.company === company)
+        .map(project => project.client)
+        .filter(Boolean)
+    )
+  ].sort((a, b) => a.localeCompare(b, "fr"));
+
+  for (const client of clients) {
+    select.add(new Option(client, client));
+  }
+
+  select.disabled = clients.length === 0;
+}
+
+document.getElementById("service-company")
+  .addEventListener("change", updateServiceClients);
+/* CALENDRIER DES PROJETS */
+
+let calendarDate = new Date();
+calendarDate.setDate(1);
+document.getElementById("activity-calendar-prev")
+  .addEventListener("click", () => {
+    calendarDate.setMonth(calendarDate.getMonth() - 1);
+    renderCalendar();
+  });
+
+document.getElementById("activity-calendar-next")
+  .addEventListener("click", () => {
+    calendarDate.setMonth(calendarDate.getMonth() + 1);
+    renderCalendar();
+  });
+
+function renderCalendar() {
+  const grid = document.getElementById("activity-calendar-grid");
+  const monthLabel = document.getElementById("activity-calendar-month");
+  if (!grid || !monthLabel || !state) return;
+
+  grid.replaceChildren();
+
+  const year = calendarDate.getFullYear();
+  const month = calendarDate.getMonth();
+
+  monthLabel.textContent = calendarDate.toLocaleDateString(
+    "fr-FR",
+    { month: "long", year: "numeric" }
+  );
+
+  const firstDay = new Date(year, month, 1);
+  const lastDay = new Date(year, month + 1, 0);
+
+  const weekdays = [
+    "Lun", "Mar", "Mer", "Jeu",
+    "Ven", "Sam", "Dim"
+  ];
+
+  const table = document.createElement("table");
+  table.className = "billing-table";
+
+  const thead = document.createElement("thead");
+  const headerRow = document.createElement("tr");
+
+  weekdays.forEach(day => {
+    const th = document.createElement("th");
+    th.textContent = day;
+    headerRow.appendChild(th);
+  });
+
+  thead.appendChild(headerRow);
+  table.appendChild(thead);
+
+  const tbody = document.createElement("tbody");
+
+  let day = 1;
+  const offset = (firstDay.getDay() + 6) % 7;
+
+  while (day <= lastDay.getDate()) {
+    const row = document.createElement("tr");
+
+    for (let col = 0; col < 7; col++) {
+      const cell = document.createElement("td");
+
+      if ((day === 1 && col < offset) ||
+          day > lastDay.getDate()) {
+        row.appendChild(cell);
+        continue;
+      }
+
+      const date = new Date(year, month, day);
+      const dateKey = [
+        year,
+        String(month + 1).padStart(2, "0"),
+        String(day).padStart(2, "0")
+      ].join("-");
+
+      const number = document.createElement("strong");
+      number.textContent = day;
+      cell.appendChild(number);
+
+      const projects = state.projects.filter(project =>
+        project.startDate &&
+        project.endDate &&
+        project.startDate <= dateKey &&
+        project.endDate >= dateKey
+      );
+
+      projects.forEach(project => {
+        const item = document.createElement("div");
+
+        item.textContent = project.client
+          ? `${project.client} - ${project.name}`
+          : project.name;
+
+        item.style.marginTop = "6px";
+        item.style.padding = "5px";
+        item.style.borderRadius = "5px";
+        item.style.fontSize = "12px";
+
+        item.style.background =
+          project.company === "Vouma"
+            ? "#dbeafe"
+            : "#dcfce7";
+
+        item.style.color = "#17212b";
+
+        cell.appendChild(item);
+      });
+
+      row.appendChild(cell);
+      day++;
+    }
+
+    tbody.appendChild(row);
+  }
+
+  table.appendChild(tbody);
+  grid.appendChild(table);
+}
 function showView(viewId) {
 
   const views = {
@@ -2029,12 +2394,20 @@ function showView(viewId) {
     },
 
     "billing-view": {
-      eyebrow: "Gestion",
-      title: "Suivi facturation",
-      subtitle:
-        "Suivez les montants prévus, " +
-        "l'avancement et le WIP."
-    }
+  eyebrow: "Gestion",
+  title: "Suivi facturation",
+  subtitle:
+    "Suivez les montants prévus, " +
+    "l'avancement et le WIP."
+},
+
+"services-view": {
+  eyebrow: "Gestion",
+  title: "Prestations",
+  subtitle:
+    "Consultez les prestations Vouma et leurs tarifs " +
+    "Vapeur et Eau chaude par client."
+}
   };
 
   const view = views[viewId];
@@ -2050,16 +2423,19 @@ function showView(viewId) {
     );
   }
 
-  for (const section of document.querySelectorAll(".view")) {
-    section.classList.toggle(
-      "active",
-      section.id === viewId
-    );
-  }
+for (const section of document.querySelectorAll(".view")) {
+  const isActive = section.id === viewId;
+
+  section.classList.toggle("active", isActive);
+  section.hidden = !isActive;
+}
 
   elements.pageEyebrow.textContent = view.eyebrow;
   elements.pageTitle.textContent = view.title;
   elements.pageSubtitle.textContent = view.subtitle;
+  if (viewId === "activity-view") {
+  renderCalendar();
+}
 }
 
 
@@ -2168,7 +2544,12 @@ elements.projectList.addEventListener(
 
     elements.projectCompany.value = project.company;
     elements.projectClient.value = project.client;
-    elements.projectName.value = project.name;
+  elements.projectName.value = project.name;
+
+// Charger les tâches de l'entreprise
+updateTaskSelect(project.task);
+
+// Conserver la tâche dans le champ de saisie
     elements.projectTask.value = project.task;
     elements.projectPart.value = project.part;
     elements.projectStatus.value = project.status;
@@ -2208,6 +2589,45 @@ elements.projectCancel.addEventListener(
   }
 );
 
+/* CATALOGUES DE TACHES PAR ENTREPRISE */
+
+function updateTaskSelect(selectedTask = "") {
+  const company = elements.projectCompany.value;
+  const select = elements.projectTaskSelect;
+
+  // Vider la liste
+  select.replaceChildren();
+
+  // Option par défaut
+  select.add(new Option("Choisir une tâche...", ""));
+
+  // Tâches de l'entreprise sélectionnée
+  const tasks = state.taskCatalogs?.[company] ?? [];
+
+  for (const task of tasks) {
+    select.add(new Option(task, task));
+  }
+
+  // Conserver une tâche existante absente du catalogue
+  if (selectedTask && !tasks.includes(selectedTask)) {
+    select.add(new Option(selectedTask, selectedTask));
+  }
+
+  // Sélectionner la tâche demandée
+  select.value = selectedTask;
+}
+
+// Changement d'entreprise
+elements.projectCompany.addEventListener("change", () => {
+  updateTaskSelect();
+  elements.projectTask.value = "";
+});
+
+// Sélection d'une tâche existante
+elements.projectTaskSelect.addEventListener("change", () => {
+  elements.projectTask.value =
+    elements.projectTaskSelect.value;
+});
 
 /* AJOUT OU ENREGISTREMENT D'UN PROJET */
 
@@ -2285,7 +2705,16 @@ elements.projectForm.addEventListener(
           p => p.id === edited.id ? project : p
         )
       : [...state.projects, project];
-
+// Enregistrer la tâche dans le catalogue de l'entreprise
+const taskCatalogs = {
+  ...state.taskCatalogs,
+  [company]: [
+    ...new Set([
+      ...(state.taskCatalogs?.[company] ?? []),
+      task
+    ])
+  ]
+};
     const activeSession =
       state.activeSession?.projectId === project.id
         ? {
@@ -2297,20 +2726,21 @@ elements.projectForm.addEventListener(
         : state.activeSession;
 
     const nextState = {
-      ...state,
-      projects,
-      activeSession,
-      billing: edited
-        ? state.billing
-        : {
-            ...state.billing,
-            [project.id]: {
-              amount: 0,
-              progress: 0,
-              note: ""
-            }
-          }
-    };
+  ...state,
+  projects,
+  activeSession,
+  taskCatalogs,
+  billing: edited
+    ? state.billing
+    : {
+        ...state.billing,
+        [project.id]: {
+          amount: 0,
+          progress: 0,
+          note: ""
+        }
+      }
+};
 
     if (persist(nextState, elements.projectMessage)) {
 
