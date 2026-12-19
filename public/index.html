@@ -845,15 +845,19 @@ footer {
 
   <div class="filter-bar">
 
-    <button id="activity-calendar-prev" type="button">
-      Mois précédent
-    </button>
+    <button id="activity-calendar-prev"
+        type="button"
+        aria-label="Mois précédent">
+  &lt;
+</button>
 
     <h3 id="activity-calendar-month"></h3>
 
-    <button id="activity-calendar-next" type="button">
-      Mois suivant
-    </button>
+    <button id="activity-calendar-next"
+        type="button"
+        aria-label="Mois suivant">
+  &gt;
+</button>
 
   </div>
 
@@ -1010,8 +1014,8 @@ footer {
 
       <h3 id="calendar-month"></h3>
 
-      <button id="calendar-next" type="button">
-        Mois suivant
+      <button id="calendar-prev" type="button">
+        Mois précédent
       </button>
 
     </div>
@@ -2335,12 +2339,16 @@ function renderCalendar() {
       number.textContent = day;
       cell.appendChild(number);
 
-      const projects = state.projects.filter(project =>
-        project.startDate &&
-        project.endDate &&
-        project.startDate <= dateKey &&
-        project.endDate >= dateKey
-      );
+      const isWeekend = date.getDay() === 0 || date.getDay() === 6;
+
+const projects = isWeekend
+  ? []
+  : state.projects.filter(project =>
+      project.startDate &&
+      project.endDate &&
+      project.startDate <= dateKey &&
+      project.endDate >= dateKey
+    );
 
       projects.forEach(project => {
         const item = document.createElement("div");
